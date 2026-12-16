@@ -1,10 +1,14 @@
 require('dotenv').config();
 const express = require("express");
 const { createClient } = require("redis");
+const mongoose = require("mongoose");
 const redis = createClient({ url: process.env.REDIS_URL });
 const rateLimit = require('./middleware/redisRateLimit')
+const User = require("./models/User");
 
-
+mongoose.connect(process.env.MONGO_URI)
+    .then(() => console.log("MongoDB connected"))
+    .catch((err) => console.log("MongoDB error:", err));
 
 const app = express();
 app.use(express.json());
@@ -22,27 +26,24 @@ function getUserFromDB(id) {
     });
 }
 
-app.get("/users/:id", async (req, res) => {
-    const id = Number(req.params.id);
-    const key = `user:${id}`;
+app.get("/user/:id", async (req, res) => {
+    const key = `user:${req.params.id}`;
 
     const cached = await redis.get(key);
-    if (cached) {
-        return res.json({ source: "cache", user: JSON.parse(cached) });
-    }
+    if (cached) return res.json(JSON.parse(cached));
 
-    const user = await getUserFromDB(id);
-    if (!user) return res.status(404).json({ error: "Not found" });
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ error: "User not found" });
 
-    await redis.set(key, JSON.stringify(user), { EX: 60 }); // 60 sec बाद खुद मिट जाएगा
-    res.json({ source: "database", user });
+    await redis.set(key, JSON.stringify(user), { EX: 60 });
+    res.json(user);
 });
 
-app.post("/users", async (req, res) => {
-    const user = { id: users.length + 1, name: req.body.name };
-    users.push(user);
-    res.status(201).json(user);
+app.post("/user", async (req, res) => {
+    const user = await User.create(req.body);
+    res.json(user);
 });
+
 app.put("/users/:id", async (req, res) => {
     const id = Number(req.params.id);
     const user = users.find((u) => u.id === id);
@@ -56,5 +57,5 @@ app.put("/users/:id", async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 redis.connect().then(() => {
-    app.listen(PORT, () => console.log("Server on port 3000"));
+    app.listen(PORT, () => console.log("Server on port ",PORT));
 });
